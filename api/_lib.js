@@ -104,6 +104,34 @@ export async function getSettings() {
 export async function notify(user_id, title, body, link) {
   if (!user_id) return;
   await supabase.from('notifications').insert({ user_id, title, body, link, read: false });
+  await sendPush(user_id, title, body, link);
+}
+
+/**
+ * Best-effort Expo push. Never throws and never delays the request for long:
+ * a missing push_tokens table, no tokens, or an Expo outage must not break an order.
+ */
+async function sendPush(user_id, title, body, link) {
+  try {
+    const { data: rows, error } = await supabase.from('push_tokens').select('token').eq('user_id', user_id).limit(10);
+    if (error || !rows?.length) return;
+    const messages = rows.map((r) => ({ to: r.token, title, body, sound: 'default', data: { link: link || null }, channelId: 'default' }));
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(messages),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const json = await res.json().catch(() => null);
+    const tickets = Array.isArray(json?.data) ? json.data : [];
+    const dead = tickets.map((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? rows[i].token : null)).filter(Boolean);
+    if (dead.length) await supabase.from('push_tokens').delete().in('token', dead);
+  } catch {
+    /* push is optional */
+  }
 }
 
 export async function getAuth(req) {

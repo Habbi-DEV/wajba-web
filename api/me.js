@@ -236,6 +236,24 @@ export default handle(async (req, res) => {
     }
   }
 
+  if (r === 'push_token') {
+    rateLimit(req, 'push_token', 20, 60_000);
+    const token = String(b.token || '').trim();
+    if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,}\]$/.test(token)) fail(400, 'Invalid push token');
+    if (m === 'POST') {
+      const platform = ['ios', 'android', 'web'].includes(b.platform) ? b.platform : 'unknown';
+      const { error } = await supabase
+        .from('push_tokens')
+        .upsert({ user_id: user.id, token, platform, updated_at: new Date().toISOString() }, { onConflict: 'token' });
+      if (error) throw error;
+      return res.status(200).json({ ok: true });
+    }
+    if (m === 'DELETE') {
+      await supabase.from('push_tokens').delete().eq('user_id', user.id).eq('token', token);
+      return res.status(200).json({ ok: true });
+    }
+  }
+
   if (r === 'quote' && m === 'POST') {
     const o = await buildOrder(b, profile);
     return res.status(200).json({
