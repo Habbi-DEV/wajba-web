@@ -25,6 +25,7 @@ const Notifications = lazy(() => import('./pages/customer/Notifications'));
 const Addresses = lazy(() => import('./pages/customer/Addresses'));
 const Support = lazy(() => import('./pages/customer/Support'));
 const About = lazy(() => import('./pages/About'));
+const Privacy = lazy(() => import('./pages/Privacy'));
 
 const LivreurLayout = lazy(() => import('./pages/livreur/LivreurLayout'));
 const LivreurOverview = lazy(() => import('./pages/livreur/Overview'));
@@ -73,6 +74,7 @@ export default function App() {
                         <Route path="support" element={auth(<Support />)} />
                         <Route path="profile" element={<Profile />} />
                         <Route path="about" element={<About />} />
+                        <Route path="privacy" element={<Privacy />} />
                       </Route>
                       <Route
                         path="/livreur"

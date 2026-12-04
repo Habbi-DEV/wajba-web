@@ -186,6 +186,7 @@ const D: Record<string, [string, string]> = {
   'History': ['Historique', 'السجل'],
   'Home': ['Accueil', 'الرئيسية'],
   'Home, Office…': ['Maison, Bureau…', 'المنزل، العمل…'],
+  'Privacy Policy': ['Politique de confidentialité', 'سياسة الخصوصية'],
   'How Wajba works': ['Comment fonctionne Wajba', 'كيف تعمل وجبة'],
   'Hungry for a good deal?': ['Envie d’un bon plan ?', 'جائع لعرض مميز؟'],
   'I am a Livreur': ['Je suis livreur', 'أنا موصّل'],

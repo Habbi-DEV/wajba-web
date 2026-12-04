@@ -70,6 +70,10 @@ export default function About() {
           <li>VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_AUTH_PROXY</li>
         </ul>
       </div>
+
+      <p className="mt-6 text-center text-sm">
+        <Link to="/privacy" className="font-semibold text-brand-600 underline">{t('Privacy Policy')}</Link>
+      </p>
     </div>
   );
 }

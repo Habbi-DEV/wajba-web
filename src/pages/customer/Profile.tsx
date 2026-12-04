@@ -146,6 +146,7 @@ export default function Profile() {
       <div className="card mt-4 divide-y divide-zinc-100 overflow-hidden dark:divide-zinc-800">
         <Row icon={LifeBuoy} label={t('Help & support')} to="/support" />
         <Row icon={Shield} label={t('How Wajba works')} to="/about" />
+        <Row icon={Shield} label={t('Privacy Policy')} to="/privacy" />
         <Row
           icon={LogOut}
           label={t('Sign out')}
