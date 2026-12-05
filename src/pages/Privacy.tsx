@@ -36,7 +36,7 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
         h: 'Who receives it',
         p: [
           'The restaurant and Livreur handling your order see your name, phone number, delivery address and order details, only for that order.',
-          'Service providers that run the platform: Supabase (database, authentication, file storage), Vercel (hosting and API), Expo (push notification delivery) and OpenStreetMap Nominatim (to turn map coordinates into an address when you pick a location). They process data only to provide their service.',
+          'Service providers that run the platform: Supabase (database, authentication, file storage), Vercel (hosting and API), Expo (push notification delivery) OpenStreetMap Nominatim (to turn map coordinates into an address when you pick a location) and the OSRM routing service (Livreurs only: when a Livreur taps “Show route”, their current position and the delivery point are sent to compute the road route). They process data only to provide their service.',
         ],
       },
       {
@@ -86,7 +86,7 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
         h: 'Destinataires',
         p: [
           'Le restaurant et le livreur qui traitent votre commande voient votre nom, téléphone, adresse de livraison et le détail de la commande, uniquement pour cette commande.',
-          'Prestataires techniques : Supabase (base de données, authentification, stockage), Vercel (hébergement et API), Expo (envoi des notifications) et OpenStreetMap Nominatim (conversion des coordonnées en adresse lorsque vous choisissez un point sur la carte).',
+          'Prestataires techniques : Supabase (base de données, authentification, stockage), Vercel (hébergement et API), Expo (envoi des notifications) OpenStreetMap Nominatim (conversion des coordonnées en adresse lorsque vous choisissez un point sur la carte) et le service d’itinéraires OSRM (livreurs uniquement : lorsqu’un livreur touche « Voir l’itinéraire », sa position actuelle et le point de livraison sont envoyés pour calculer l’itinéraire).',
         ],
       },
       {
@@ -136,7 +136,7 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
         h: 'من يستلمها',
         p: [
           'يرى المطعم وعامل التوصيل اللذان يعالجان طلبك اسمك ورقم هاتفك وعنوان التوصيل وتفاصيل الطلب، لهذا الطلب فقط.',
-          'مزوّدو الخدمات التقنية: Supabase (قاعدة البيانات والمصادقة وتخزين الملفات)، وVercel (الاستضافة وواجهة البرمجة)، وExpo (إرسال الإشعارات)، وOpenStreetMap Nominatim (تحويل إحداثيات الخريطة إلى عنوان عند اختيارك نقطة).',
+          'مزوّدو الخدمات التقنية: Supabase (قاعدة البيانات والمصادقة وتخزين الملفات)، وVercel (الاستضافة وواجهة البرمجة)، وExpo (إرسال الإشعارات)، وOpenStreetMap Nominatim (تحويل إحداثيات الخريطة إلى عنوان عند اختيارك نقطة)، وخدمة المسارات OSRM (للـ Livreur فقط: عند الضغط على «عرض المسار» يُرسَل موقعه الحالي ونقطة التسليم لحساب مسار الطريق).',
         ],
       },
       {
