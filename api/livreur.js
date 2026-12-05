@@ -342,6 +342,28 @@ export default handle(async (req, res) => {
     }
   }
 
+  // Reviews of the Livreur's own restaurants (reviewer shown by first name only).
+  if (r === 'reviews' && m === 'GET') {
+    const { data, error } = await supabase
+      .from('reviews')
+      .select('id,restaurant_id,rating,comment,created_at,profiles(full_name),orders(code)')
+      .in('restaurant_id', safeIds)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) throw error;
+    return res.status(200).json(
+      (data || []).map((x) => ({
+        id: x.id,
+        restaurant_id: x.restaurant_id,
+        rating: x.rating,
+        comment: x.comment,
+        created_at: x.created_at,
+        reviewer: String(x.profiles?.full_name || '').trim().split(/\s+/)[0] || null,
+        order_code: x.orders?.code ?? null,
+      }))
+    );
+  }
+
   // Live location: the Livreur app posts its position only while one of its orders is on the way.
   if (r === 'location' && m === 'PUT') {
     rateLimit(req, 'driver-loc', 20, 60_000);

@@ -165,6 +165,12 @@ export default handle(async (req, res) => {
         if (b.phone && !validPhone(b.phone)) fail(400, 'Phone must be a valid Algerian mobile number (05/06/07 + 8 digits)');
         patch.phone = b.phone ? normPhone(b.phone) : null;
       }
+      if (b.avatar_url !== undefined) {
+        // Only a picture uploaded by this very user through /api/upload is accepted.
+        const prefix = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/media/${user.id}/`;
+        if (b.avatar_url && !(typeof b.avatar_url === 'string' && b.avatar_url.startsWith(prefix) && b.avatar_url.length < 400)) fail(400, 'Invalid picture');
+        patch.avatar_url = b.avatar_url || null;
+      }
       if (b.language !== undefined) {
         if (!['en', 'fr', 'ar'].includes(b.language)) fail(400, 'Invalid language');
         patch.language = b.language;
@@ -518,7 +524,9 @@ export default handle(async (req, res) => {
       if (!message || message.length < 10) fail(400, 'Please describe the problem (10 characters minimum)');
       let order_id = null;
       if (b.order_id) {
-        const { data: o } = await supabase.from('orders').select('id').eq('id', Number(b.order_id)).eq('customer_id', user.id).maybeSingle();
+        // A customer may report their own order; a Livreur may report an order of their own restaurants.
+        const ownerCol = profile.role === 'livreur' ? 'livreur_id' : 'customer_id';
+        const { data: o } = await supabase.from('orders').select('id').eq('id', Number(b.order_id)).eq(ownerCol, user.id).maybeSingle();
         if (!o) fail(400, 'Order not found');
         order_id = o.id;
       }
