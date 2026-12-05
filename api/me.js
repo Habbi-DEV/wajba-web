@@ -13,6 +13,8 @@ import {
   getSettings,
   notify,
   rateLimit,
+  resolveCoupon,
+  releaseCoupon,
 } from './_lib.js';
 
 async function buildOrder(body, profile) {
@@ -93,10 +95,19 @@ async function buildOrder(body, profile) {
     delivery_fee -= delivery_discount;
   }
 
+  // Optional platform coupon: discounts the food subtotal only (never the delivery fee).
+  let coupon = null;
+  let coupon_discount = 0;
+  if (body.coupon) {
+    const rc = await resolveCoupon(body.coupon, subtotal, profile.id);
+    coupon = rc.coupon;
+    coupon_discount = rc.discount;
+  }
+
   const { data: owner } = await supabase.from('profiles').select('id,plan').eq('id', restaurant.owner_id).maybeSingle();
   const commission_rate = Number(owner?.plan === 'pro' ? settings.pro_commission_pct : settings.commission_pct);
-  const commission = Math.round((subtotal * commission_rate) / 100);
-  const total = subtotal + delivery_fee;
+  const commission = Math.round(((subtotal - coupon_discount) * commission_rate) / 100);
+  const total = subtotal - coupon_discount + delivery_fee;
 
   return {
     restaurant,
@@ -109,6 +120,8 @@ async function buildOrder(body, profile) {
     livreur_earnings: total - commission,
     total,
     savings,
+    coupon,
+    coupon_discount,
     distance_km,
     wilaya_id,
     lat,
@@ -264,6 +277,7 @@ export default handle(async (req, res) => {
       delivery_discount: o.delivery_discount,
       total: o.total,
       savings: o.savings,
+      coupon: o.coupon ? { code: o.coupon.code, discount: o.coupon_discount } : null,
       distance_km: o.distance_km,
     });
   }
@@ -375,6 +389,32 @@ export default handle(async (req, res) => {
         throw e2;
       }
 
+      if (o.coupon) {
+        const undo = async (status, msg) => {
+          await supabase.from('coupon_redemptions').delete().eq('order_id', order.id);
+          await supabase.from('orders').delete().eq('id', order.id);
+          for (const rsv of reserved) {
+            const { data: cur } = await supabase.from('offers').select('stock').eq('id', rsv.id).single();
+            await supabase.from('offers').update({ stock: cur.stock + rsv.qty }).eq('id', rsv.id);
+          }
+          fail(status, msg);
+        };
+        const { error: re } = await supabase
+          .from('coupon_redemptions')
+          .insert({ coupon_id: o.coupon.id, user_id: user.id, order_id: order.id, discount: o.coupon_discount });
+        if (re) await undo(409, 'You already used this coupon');
+        // Optimistic claim of one use (guards max_uses under concurrency)
+        const { data: cur } = await supabase.from('coupons').select('used_count,max_uses').eq('id', o.coupon.id).single();
+        if (cur.max_uses && cur.used_count >= cur.max_uses) await undo(409, 'This coupon is no longer available');
+        const { data: claimed } = await supabase
+          .from('coupons')
+          .update({ used_count: cur.used_count + 1 })
+          .eq('id', o.coupon.id)
+          .eq('used_count', cur.used_count)
+          .select('id');
+        if (!claimed || !claimed.length) await undo(409, 'Coupon changed while ordering. Please try again.');
+      }
+
       if (b.save_address) {
         await supabase.from('addresses').insert({
           user_id: user.id,
@@ -405,11 +445,13 @@ export default handle(async (req, res) => {
     if (error) throw error;
     if (!order) fail(404, 'Order not found');
     if (m === 'GET') {
-      const [{ data: livreur }, { data: review }] = await Promise.all([
+      const [{ data: livreur }, { data: review }, { data: red }] = await Promise.all([
         supabase.from('profiles').select('full_name,phone').eq('id', order.livreur_id).maybeSingle(),
         supabase.from('reviews').select('*').eq('order_id', id).maybeSingle(),
+        supabase.from('coupon_redemptions').select('discount, coupons(code)').eq('order_id', id).maybeSingle(),
       ]);
-      return res.status(200).json({ ...order, livreur, review });
+      const coupon = red ? { code: red.coupons?.code ?? null, discount: red.discount } : null;
+      return res.status(200).json({ ...order, livreur, review, coupon });
     }
     if (m === 'PUT' && b.action === 'cancel') {
       if (order.status !== 'pending') fail(400, 'Only pending orders can be cancelled');
@@ -423,9 +465,20 @@ export default handle(async (req, res) => {
         .single();
       if (e) throw e;
       await restoreStock(id);
+      await releaseCoupon(id);
       await notify(order.livreur_id, `Order ${order.code} cancelled`, 'The customer cancelled this order.', '/livreur/orders');
       return res.status(200).json(data);
     }
+  }
+
+  // Live position of the Livreur while the customer's order is on its way (latest point only).
+  if (r === 'tracking' && m === 'GET') {
+    const id = int(req.query.id, { min: 1, name: 'order' });
+    const { data: order } = await supabase.from('orders').select('id,status').eq('id', id).eq('customer_id', user.id).maybeSingle();
+    if (!order) fail(404, 'Order not found');
+    if (!['picked_up', 'on_the_way'].includes(order.status)) return res.status(200).json({ active: false });
+    const { data: loc } = await supabase.from('driver_locations').select('lat,lng,updated_at').eq('order_id', id).maybeSingle();
+    return res.status(200).json({ active: true, position: loc ? { lat: loc.lat, lng: loc.lng, updated_at: loc.updated_at } : null });
   }
 
   if (r === 'review' && m === 'POST') {

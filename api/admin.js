@@ -221,6 +221,54 @@ export default handle(async (req, res) => {
     }
   }
 
+  if (r === 'coupons') {
+    const row = () => {
+      const code = String(clean(b.code, 30) || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (code.length < 3) fail(400, 'Code must be at least 3 characters (A-Z, 0-9)');
+      const kind = b.kind === 'fixed' ? 'fixed' : 'percent';
+      const value = int(b.value, { min: 1, max: kind === 'percent' ? 100 : 100000, name: 'value' });
+      const date = (v, name) => {
+        if (!v) return null;
+        const d = new Date(v);
+        if (Number.isNaN(d.getTime())) fail(400, `Invalid ${name}`);
+        return d.toISOString();
+      };
+      return {
+        code,
+        kind,
+        value,
+        max_discount: kind === 'percent' && b.max_discount ? int(b.max_discount, { min: 1, max: 100000, name: 'max discount' }) : null,
+        min_subtotal: int(b.min_subtotal ?? 0, { min: 0, max: 1000000, name: 'minimum order' }),
+        max_uses: b.max_uses ? int(b.max_uses, { min: 1, max: 1000000, name: 'max uses' }) : null,
+        starts_at: date(b.starts_at, 'start date'),
+        expires_at: date(b.expires_at, 'expiry date'),
+        active: b.active !== false,
+      };
+    };
+    if (m === 'GET') {
+      const { data, error } = await supabase.from('coupons').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
+      return res.status(200).json(data);
+    }
+    if (m === 'POST') {
+      const { data, error } = await supabase.from('coupons').insert(row()).select().single();
+      if (error) fail(error.code === '23505' ? 409 : 400, error.code === '23505' ? 'This code already exists' : error.message);
+      return res.status(201).json(data);
+    }
+    if (m === 'PUT') {
+      // Only the on/off switch is editable: amounts of a coupon already in use never change.
+      const { data, error } = await supabase.from('coupons').update({ active: b.active === true }).eq('id', Number(b.id)).select().single();
+      if (error) throw error;
+      return res.status(200).json(data);
+    }
+    if (m === 'DELETE') {
+      const { data: c } = await supabase.from('coupons').select('used_count').eq('id', Number(req.query.id)).maybeSingle();
+      if (c && c.used_count > 0) fail(400, 'This coupon was already used. Deactivate it instead.');
+      await supabase.from('coupons').delete().eq('id', Number(req.query.id));
+      return res.status(200).json({ ok: true });
+    }
+  }
+
   if (r === 'banners') {
     const row = () => {
       const x = {

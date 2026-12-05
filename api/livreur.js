@@ -15,6 +15,7 @@ import {
   daySeries,
   dayKey,
   rateLimit,
+  releaseCoupon,
 } from './_lib.js';
 
 function validateRestaurant(b, creating) {
@@ -302,6 +303,7 @@ export default handle(async (req, res) => {
       if (error) fail(409, 'Order was updated by someone else. Refresh and try again.');
 
       if (target === 'rejected') {
+        await releaseCoupon(order.id);
         const { data: items } = await supabase.from('order_items').select('offer_id,quantity').eq('order_id', order.id);
         for (const it of items || []) {
           if (!it.offer_id) continue;
@@ -310,6 +312,7 @@ export default handle(async (req, res) => {
         }
       }
       if (target === 'delivered') {
+        await supabase.from('driver_locations').delete().eq('order_id', order.id);
         await supabase.from('commissions').insert({
           order_id: order.id,
           livreur_id: order.livreur_id,
@@ -337,6 +340,23 @@ export default handle(async (req, res) => {
       await notify(order.customer_id, `Order ${order.code}`, `Your order ${labels[target]}`, `/orders/${order.id}`);
       return res.status(200).json(data);
     }
+  }
+
+  // Live location: the Livreur app posts its position only while one of its orders is on the way.
+  if (r === 'location' && m === 'PUT') {
+    rateLimit(req, 'driver-loc', 20, 60_000);
+    const { data: order } = await supabase.from('orders').select('id,status,restaurant_id').eq('id', int(b.order_id, { min: 1, name: 'order' })).maybeSingle();
+    if (!order) fail(404, 'Order not found');
+    assertRestaurant(order.restaurant_id);
+    if (!['picked_up', 'on_the_way'].includes(order.status)) fail(400, 'Location is shared only while the order is being delivered');
+    const lat = num(b.lat, { min: -90, max: 90, name: 'latitude' });
+    const lng = num(b.lng, { min: -180, max: 180, name: 'longitude' });
+    if (lat === null || lng === null) fail(400, 'Invalid position');
+    const { error } = await supabase
+      .from('driver_locations')
+      .upsert({ order_id: order.id, livreur_id: user.id, lat, lng, updated_at: new Date().toISOString() });
+    if (error) throw error;
+    return res.status(200).json({ ok: true });
   }
 
   if (r === 'analytics') {

@@ -191,3 +191,38 @@ export function daySeries(days) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Coupons (platform-created, admin-managed). A coupon discounts the FOOD subtotal
+// only — never the delivery fee. Commission is computed on (subtotal - discount),
+// so the platform and the Livreur share the discount proportionally.
+// ---------------------------------------------------------------------------
+export function couponDiscount(coupon, subtotal) {
+  let d = coupon.kind === 'percent' ? Math.round((subtotal * coupon.value) / 100) : coupon.value;
+  if (coupon.kind === 'percent' && coupon.max_discount) d = Math.min(d, coupon.max_discount);
+  return Math.max(0, Math.min(d, subtotal));
+}
+
+/** Validates a coupon code for this customer and subtotal. Fails with a 400/409 and a clear message. */
+export async function resolveCoupon(rawCode, subtotal, userId) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  const { data: coupon } = await supabase.from('coupons').select('*').eq('code', code).maybeSingle();
+  if (!coupon || !coupon.active) fail(400, 'Invalid coupon code');
+  const now = Date.now();
+  if (coupon.starts_at && new Date(coupon.starts_at).getTime() > now) fail(400, 'This coupon is not active yet');
+  if (coupon.expires_at && new Date(coupon.expires_at).getTime() < now) fail(400, 'This coupon has expired');
+  if (coupon.max_uses && coupon.used_count >= coupon.max_uses) fail(400, 'This coupon is no longer available');
+  if (subtotal < coupon.min_subtotal) fail(400, `Minimum order for this coupon is ${coupon.min_subtotal} DA`);
+  const { data: used } = await supabase.from('coupon_redemptions').select('id').eq('coupon_id', coupon.id).eq('user_id', userId).maybeSingle();
+  if (used) fail(400, 'You already used this coupon');
+  return { coupon, discount: couponDiscount(coupon, subtotal) };
+}
+
+/** Gives the coupon back (order cancelled / rejected): removes the redemption and decrements the counter. */
+export async function releaseCoupon(orderId) {
+  const { data: red } = await supabase.from('coupon_redemptions').select('id,coupon_id').eq('order_id', orderId).maybeSingle();
+  if (!red) return;
+  await supabase.from('coupon_redemptions').delete().eq('id', red.id);
+  const { data: c } = await supabase.from('coupons').select('used_count').eq('id', red.coupon_id).maybeSingle();
+  if (c && c.used_count > 0) await supabase.from('coupons').update({ used_count: c.used_count - 1 }).eq('id', red.coupon_id).eq('used_count', c.used_count);
+}
