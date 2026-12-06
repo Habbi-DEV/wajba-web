@@ -39,6 +39,15 @@ export default function Login() {
     if (profileError) setMsg({ kind: 'error', text: profileError });
   }, [profileError]);
 
+  const forgot = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(email)) return setErrs({ email: t('Enter a valid email') });
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+    setBusy(false);
+    setMsg(error ? { kind: 'error', text: error.message } : { kind: 'info', text: t('If an account exists for this email, a reset link has been sent.') });
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const er: Record<string, string> = {};
@@ -124,6 +133,9 @@ export default function Login() {
           <Field label={t('Password')} error={errs.password}>
             <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} dir="ltr" />
           </Field>
+          {mode === 'in' ? (
+            <button type="button" onClick={forgot} disabled={busy} className="-mt-2 text-xs font-semibold text-brand-600 hover:underline">{t('Forgot password?')}</button>
+          ) : null}
           {msg && <p className={cx('rounded-2xl p-3 text-sm', msg.kind === 'error' ? 'bg-red-50 text-red-600 dark:bg-red-500/10' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10')}>{msg.text}</p>}
           <button className="btn btn-primary h-12 w-full text-base" disabled={busy}>
             {busy && <Spinner className="size-4 text-white" />}

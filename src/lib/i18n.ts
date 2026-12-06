@@ -2,6 +2,14 @@ import type { Lang } from './types';
 
 // English strings are the keys; each entry holds [French, Arabic].
 const D: Record<string, [string, string]> = {
+  'Reset your password': ["Réinitialiser votre mot de passe", "إعادة تعيين كلمة المرور"],
+  'New password': ["Nouveau mot de passe", "كلمة المرور الجديدة"],
+  'Confirm password': ["Confirmer le mot de passe", "تأكيد كلمة المرور"],
+  'Passwords do not match': ["Les mots de passe ne correspondent pas", "كلمتا المرور غير متطابقتين"],
+  'Password updated. You can now sign in with your new password.': ["Mot de passe mis à jour. Vous pouvez vous connecter.", "تم تحديث كلمة المرور. يمكنك الآن تسجيل الدخول."],
+  'This reset link is invalid or has expired. Request a new one from the sign-in page.': ["Ce lien est invalide ou a expiré. Demandez-en un nouveau depuis la page de connexion.", "هذا الرابط غير صالح أو منتهي. اطلب رابطاً جديداً من صفحة الدخول."],
+  'Forgot password?': ["Mot de passe oublié ?", "نسيت كلمة المرور؟"],
+  'If an account exists for this email, a reset link has been sent.': ["Si un compte existe pour cet e-mail, un lien a été envoyé.", "إن وُجد حساب بهذا البريد فقد أُرسل إليه رابط إعادة التعيين."],
   'Accept': ['Accepter', 'قبول'],
   'Accepted': ['Acceptée', 'مقبول'],
   'Acceptance rate {p}%': ["Taux d'acceptation {p}%", 'نسبة القبول {p}%'],

@@ -212,6 +212,24 @@ export default handle(async (req, res) => {
     }
   }
 
+  if (r === 'account' && m === 'DELETE') {
+    rateLimit(req, 'account_delete', 5, 60_000);
+    if (profile.role !== 'customer') fail(403, 'Only customer accounts can be deleted here');
+    if (b.confirm !== 'DELETE') fail(400, 'Confirmation required');
+    const { data: active } = await supabase
+      .from('orders')
+      .select('id')
+      .eq('customer_id', user.id)
+      .not('status', 'in', '(delivered,rejected,cancelled)')
+      .limit(1);
+    if (active && active.length) fail(409, 'You have an order in progress. Please wait until it is delivered or cancel it.');
+    // Related rows (profile, addresses, favorites, notifications, push tokens, complaints) cascade;
+    // orders and reviews are kept as anonymous records (customer_id becomes null).
+    const { error } = await supabase.auth.admin.deleteUser(user.id);
+    if (error) throw error;
+    return res.status(200).json({ ok: true });
+  }
+
   if (r === 'favorites') {
     if (m === 'GET') {
       const { data, error } = await supabase

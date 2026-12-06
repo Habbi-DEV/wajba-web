@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import supabase from './lib/supabase';
 import { PrefsProvider } from './contexts/PrefsContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { MetaProvider } from './contexts/MetaContext';
@@ -21,6 +22,7 @@ const Orders = lazy(() => import('./pages/customer/Orders'));
 const OrderTrack = lazy(() => import('./pages/customer/OrderTrack'));
 const Profile = lazy(() => import('./pages/customer/Profile'));
 const Favorites = lazy(() => import('./pages/customer/Favorites'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const Notifications = lazy(() => import('./pages/customer/Notifications'));
 const Addresses = lazy(() => import('./pages/customer/Addresses'));
 const Support = lazy(() => import('./pages/customer/Support'));
@@ -47,11 +49,24 @@ const AdminCoupons = lazy(() => import('./pages/admin/Coupons'));
 const AdminComplaints = lazy(() => import('./pages/admin/Complaints'));
 const AdminSettings = lazy(() => import('./pages/admin/Settings'));
 
+/** If a recovery link lands on any other page (Site URL fallback), forward to the reset form. */
+function RecoveryRedirect() {
+  const nav = useNavigate();
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((ev) => {
+      if (ev === 'PASSWORD_RECOVERY') nav('/reset-password', { replace: true });
+    });
+    return () => data.subscription.unsubscribe();
+  }, [nav]);
+  return null;
+}
+
 const auth = (el: React.ReactNode) => <RequireAuth>{el}</RequireAuth>;
 
 export default function App() {
   return (
     <BrowserRouter>
+      <RecoveryRedirect />
       <PrefsProvider>
         <ToastProvider>
           <AuthProvider>
@@ -61,6 +76,7 @@ export default function App() {
                   <Suspense fallback={<FullLoader />}>
                     <Routes>
                       <Route path="/login" element={<Login />} />
+                      <Route path="/reset-password" element={<ResetPassword />} />
                       <Route element={<CustomerLayout />}>
                         <Route index element={<Home />} />
                         <Route path="search" element={<SearchPage />} />
