@@ -377,6 +377,7 @@ export default handle(async (req, res) => {
           notes: clean(b.notes, 300),
           subtotal: o.subtotal,
           delivery_fee: o.delivery_fee,
+          coupon_discount: o.coupon_discount,
           delivery_discount: o.delivery_discount,
           commission: o.commission,
           commission_rate: o.commission_rate,
