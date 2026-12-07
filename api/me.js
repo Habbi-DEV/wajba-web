@@ -187,6 +187,25 @@ export default handle(async (req, res) => {
       if (error) throw error;
       return res.status(200).json(data);
     }
+    if (m === 'PUT') {
+      const id = Number(req.query.id);
+      if (!Number.isInteger(id) || id < 1) fail(400, 'Unknown resource');
+      const patch = {
+        label: clean(b.label, 30) || 'Home',
+        wilaya_id: int(b.wilaya_id, { min: 1, max: 58, name: 'wilaya' }),
+        commune: clean(b.commune, 60),
+        address: clean(b.address, 200),
+        lat: num(b.lat, { min: -90, max: 90 }),
+        lng: num(b.lng, { min: -180, max: 180 }),
+      };
+      if (!patch.commune) fail(400, 'Commune is required');
+      if (!patch.address || patch.address.length < 5) fail(400, 'Please enter a complete address');
+      // Ownership is enforced here: only the caller's own row can match.
+      const { data, error } = await supabase.from('addresses').update(patch).eq('id', id).eq('user_id', user.id).select().maybeSingle();
+      if (error) throw error;
+      if (!data) fail(404, 'Address not found');
+      return res.status(200).json(data);
+    }
     if (m === 'POST') {
       const row = {
         user_id: user.id,
