@@ -261,7 +261,8 @@ create table if not exists public.orders (
   status_history    jsonb   not null default '[]'::jsonb check (jsonb_typeof(status_history) = 'array'),
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
-  constraint orders_total_consistent check (total = subtotal + delivery_fee)
+  coupon_discount   integer not null default 0 check (coupon_discount >= 0),
+  constraint orders_total_consistent check (total = subtotal - coupon_discount + delivery_fee)
 );
 
 create table if not exists public.order_items (
@@ -353,6 +354,64 @@ create table if not exists public.subscriptions (
   created_at timestamptz not null default now()
 );
 
+
+
+-- ---- Added after the initial import (live DB): coupons, live driver tracking, push tokens ----
+-- Accessed only by the API with the service-role key: RLS enabled, deliberately NO policies.
+create table if not exists public.coupons (
+  id            integer generated always as identity primary key,
+  code          text not null unique check (code = upper(code) and length(code) between 3 and 30),
+  kind          text not null check (kind in ('percent','fixed')),
+  value         integer not null check (value > 0),
+  max_discount  integer check (max_discount > 0),
+  min_subtotal  integer not null default 0 check (min_subtotal >= 0),
+  max_uses      integer check (max_uses > 0),
+  used_count    integer not null default 0 check (used_count >= 0),
+  starts_at     timestamptz,
+  expires_at    timestamptz,
+  active        boolean not null default true,
+  created_at    timestamptz not null default now(),
+  constraint coupons_percent_max check (kind <> 'percent' or value <= 100)
+);
+
+create table if not exists public.coupon_redemptions (
+  id          integer generated always as identity primary key,
+  coupon_id   integer not null references public.coupons(id) on delete restrict,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  order_id    integer not null unique references public.orders(id) on delete cascade,
+  discount    integer not null check (discount >= 0),
+  created_at  timestamptz not null default now()
+);
+-- one use per customer per coupon
+create unique index if not exists coupon_redemptions_user_coupon on public.coupon_redemptions(coupon_id, user_id);
+
+create table if not exists public.driver_locations (
+  order_id    integer primary key references public.orders(id) on delete cascade,
+  livreur_id  uuid not null references auth.users(id) on delete cascade,
+  lat         double precision not null check (lat between -90 and 90),
+  lng         double precision not null check (lng between -180 and 180),
+  updated_at  timestamptz not null default now()
+);
+
+
+create table if not exists public.push_tokens (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  token      text not null unique,
+  platform   text not null default 'unknown' check (platform in ('ios','android','web','unknown')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists push_tokens_user_idx on public.push_tokens(user_id);
+alter table public.coupons            enable row level security;
+alter table public.coupon_redemptions enable row level security;
+alter table public.driver_locations   enable row level security;
+alter table public.push_tokens        enable row level security;
+
+-- Upgrade path for databases created from the earlier version of this file.
+alter table public.orders add column if not exists coupon_discount integer not null default 0 check (coupon_discount >= 0);
+alter table public.orders drop constraint if exists orders_total_consistent;
+alter table public.orders add constraint orders_total_consistent check (total = subtotal - coupon_discount + delivery_fee);
 
 -- =============================================================================
 -- 4. INDEXES (match the filters / orderings used in api/*.js)
@@ -907,6 +966,12 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant usage, select on all sequences in schema public to authenticated;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
+-- Service-only tables: no direct client access (live DB: anon/authenticated have no DML here).
+revoke all on public.coupons, public.coupon_redemptions, public.driver_locations, public.push_tokens from anon, authenticated;
+-- Make future tables usable by the API (the missing default privileges caused
+-- "permission denied for table push_tokens" on the live DB).
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
 
 
 -- =============================================================================
@@ -986,7 +1051,10 @@ insert into public.platform_settings (id) values (1) on conflict (id) do nothing
 -- * restaurants.rc_number / phone are visible to anon for approved restaurants
 --   because RLS is row-level; the public API never selects rc_number. Column-
 --   level hiding would require a view, which the current code does not use.
--- * profiles.avatar_url exists in the live database but is not read by the app.
+-- * profiles.avatar_url is now used by the customer app (PUT /api/me?r=profile).
+-- * Synced with the live project axjflrcpdnljuhenodei on 2026-12-07 (tables, constraints,
+--   policies, functions, triggers, bucket). Seed data (wilayas, communes, categories) is NOT included.
+-- * RLS policies are reproduced from the live catalog; they have NOT been behaviour-tested.
 -- * Enum-typed columns are returned as strings by PostgREST, so the TypeScript
 --   string-union types in src/lib/types.ts remain compatible.
 -- =============================================================================
