@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { usePrefs } from '../contexts/PrefsContext';
 
-/** Operator contact for privacy requests. Set it before store submission (kept empty: never invent one). */
-const CONTACT_EMAIL = '';
+/** Operator contact for privacy requests. */
+const CONTACT_EMAIL = 'support@wajba.dz';
 
 type Section = { h: string; p: string[] };
 type Copy = { title: string; updated: string; intro: string; sections: Section[] };
@@ -24,6 +24,7 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
           'Delivery tracking: while a Livreur is delivering one of your orders (picked up / on the way) and the Livreur app is open, the Livreur’s position is sent to our servers so you can see it on a map. Only the latest position is kept and it is deleted when the order is delivered.',
           'Photos: only images you choose to upload (restaurant, offer or review photos).',
           'Notification token: if you allow notifications, a device token so we can send order updates.',
+          'Coupons: the coupon codes you use and the discount applied to each order.',
         ],
       },
       {
@@ -37,13 +38,13 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
         h: 'Who receives it',
         p: [
           'The restaurant and Livreur handling your order see your name, phone number, delivery address and order details, only for that order.',
-          'Service providers that run the platform: Supabase (database, authentication, file storage), Vercel (hosting and API), Expo (push notification delivery) OpenStreetMap Nominatim (to turn map coordinates into an address when you pick a location) and the OSRM routing service (Livreurs only: when a Livreur taps “Show route”, their current position and the delivery point are sent to compute the road route). They process data only to provide their service.',
+          'Service providers that run the platform: Supabase (database, authentication, file storage), Vercel (hosting and API), Expo (push notification delivery) Geoapify (WAJBA Customer app: map tiles, address search and turning map coordinates into an address; it receives the text you type, the coordinates and the map area you view, plus your IP address as part of the request), OpenStreetMap Nominatim (same purpose in the Livreur app) and the OSRM routing service (Livreurs only: when a Livreur taps “Show route”, their current position and the delivery point are sent to compute the road route). They process data only to provide their service.',
         ],
       },
       {
         h: 'Retention and your rights',
         p: [
-          'We keep your data while your account is active and as long as needed for orders, accounting and dispute handling. You may ask to access, correct or delete your account and data, and you can turn off location and notification permissions in your device settings at any time.',
+          'We keep your data while your account is active and as long as needed for orders, accounting and dispute handling. Customers can delete their account directly in the app (Profile → Delete my account); this removes your profile, addresses, favorites, notifications, support tickets, device tokens and coupon records. Order records (including delivery details) may be kept for accounting and dispute handling, and reviews you left may remain without your name. You may also ask to access or correct your data, and you can turn off location and notification permissions in your device settings at any time.',
           'Payment is currently cash on delivery; we do not collect card details.',
         ],
       },
@@ -75,6 +76,7 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
           'Suivi de livraison : pendant qu’un livreur livre votre commande (récupérée / en route) et que l’application livreur est ouverte, sa position est envoyée à nos serveurs pour que vous la voyiez sur une carte. Seule la dernière position est conservée et elle est supprimée à la livraison.',
           'Photos : uniquement les images que vous choisissez d’envoyer (restaurant, offre ou avis).',
           'Jeton de notification : si vous l’autorisez, un identifiant d’appareil pour vous envoyer les mises à jour de commande.',
+          'Coupons : les codes utilisés et la réduction appliquée à chaque commande.',
         ],
       },
       {
@@ -88,13 +90,13 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
         h: 'Destinataires',
         p: [
           'Le restaurant et le livreur qui traitent votre commande voient votre nom, téléphone, adresse de livraison et le détail de la commande, uniquement pour cette commande.',
-          'Prestataires techniques : Supabase (base de données, authentification, stockage), Vercel (hébergement et API), Expo (envoi des notifications) OpenStreetMap Nominatim (conversion des coordonnées en adresse lorsque vous choisissez un point sur la carte) et le service d’itinéraires OSRM (livreurs uniquement : lorsqu’un livreur touche « Voir l’itinéraire », sa position actuelle et le point de livraison sont envoyés pour calculer l’itinéraire).',
+          'Prestataires techniques : Supabase (base de données, authentification, stockage), Vercel (hébergement et API), Expo (envoi des notifications) Geoapify (application WAJBA Customer : fonds de carte, recherche d’adresse et conversion des coordonnées en adresse ; il reçoit le texte saisi, les coordonnées, la zone de carte affichée et votre adresse IP lors de la requête), OpenStreetMap Nominatim (même usage dans l’application Livreur) et le service d’itinéraires OSRM (livreurs uniquement : lorsqu’un livreur touche « Voir l’itinéraire », sa position actuelle et le point de livraison sont envoyés pour calculer l’itinéraire).',
         ],
       },
       {
         h: 'Conservation et vos droits',
         p: [
-          'Nous conservons vos données tant que votre compte est actif et aussi longtemps que nécessaire pour les commandes, la comptabilité et les litiges. Vous pouvez demander l’accès, la rectification ou la suppression de votre compte et de vos données, et désactiver la localisation et les notifications dans les réglages de votre appareil.',
+          'Nous conservons vos données tant que votre compte est actif et aussi longtemps que nécessaire pour les commandes, la comptabilité et les litiges. Les clients peuvent supprimer leur compte directement dans l’application (Profil → Supprimer mon compte) : cela efface votre profil, adresses, favoris, notifications, demandes d’assistance, jetons d’appareil et coupons utilisés. Les commandes (y compris les détails de livraison) peuvent être conservées pour la comptabilité et les litiges, et vos avis peuvent subsister sans votre nom. Vous pouvez aussi demander l’accès ou la rectification de vos données, et désactiver la localisation et les notifications dans les réglages de votre appareil.',
           'Le paiement se fait actuellement à la livraison ; nous ne collectons pas de données de carte bancaire.',
         ],
       },
@@ -126,6 +128,7 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
           'تتبع التوصيل: أثناء قيام الـ Livreur بتوصيل طلبك (تم الاستلام / في الطريق) وتطبيق الـ Livreur مفتوح، يُرسَل موقعه إلى خوادمنا لتراه على الخريطة. يُحفَظ آخر موقع فقط ويُحذف عند تسليم الطلب.',
           'الصور: فقط الصور التي تختار رفعها (صور المطعم أو العرض أو التقييم).',
           'رمز الإشعارات: إذا سمحت بالإشعارات، رمز للجهاز لنرسل لك تحديثات الطلب.',
+          'القسائم: رموز القسائم التي تستعملها والخصم المطبّق على كل طلب.',
         ],
       },
       {
@@ -139,13 +142,13 @@ const COPY: Record<'en' | 'fr' | 'ar', Copy> = {
         h: 'من يستلمها',
         p: [
           'يرى المطعم وعامل التوصيل اللذان يعالجان طلبك اسمك ورقم هاتفك وعنوان التوصيل وتفاصيل الطلب، لهذا الطلب فقط.',
-          'مزوّدو الخدمات التقنية: Supabase (قاعدة البيانات والمصادقة وتخزين الملفات)، وVercel (الاستضافة وواجهة البرمجة)، وExpo (إرسال الإشعارات)، وOpenStreetMap Nominatim (تحويل إحداثيات الخريطة إلى عنوان عند اختيارك نقطة)، وخدمة المسارات OSRM (للـ Livreur فقط: عند الضغط على «عرض المسار» يُرسَل موقعه الحالي ونقطة التسليم لحساب مسار الطريق).',
+          'مزوّدو الخدمات التقنية: Supabase (قاعدة البيانات والمصادقة وتخزين الملفات)، وVercel (الاستضافة وواجهة البرمجة)، وExpo (إرسال الإشعارات)، وGeoapify (تطبيق WAJBA Customer: خرائط البلاطات والبحث عن العناوين وتحويل الإحداثيات إلى عنوان؛ يستلم النص الذي تكتبه والإحداثيات ومنطقة الخريطة المعروضة وعنوان IP ضمن الطلب)، وOpenStreetMap Nominatim (للغرض نفسه في تطبيق Livreur)، وخدمة المسارات OSRM (للـ Livreur فقط: عند الضغط على «عرض المسار» يُرسَل موقعه الحالي ونقطة التسليم لحساب مسار الطريق).',
         ],
       },
       {
         h: 'الاحتفاظ بالبيانات وحقوقك',
         p: [
-          'نحتفظ ببياناتك ما دام حسابك نشطاً وبقدر ما يلزم للطلبات والمحاسبة وحل النزاعات. يمكنك طلب الاطلاع على بياناتك أو تصحيحها أو حذف حسابك، ويمكنك إيقاف إذن الموقع والإشعارات من إعدادات جهازك في أي وقت.',
+          'نحتفظ ببياناتك ما دام حسابك نشطاً وبقدر ما يلزم للطلبات والمحاسبة وحل النزاعات. يمكن للزبون حذف حسابه مباشرة من التطبيق (الملف الشخصي ← حذف حسابي)، فيُمحى ملفك الشخصي وعناوينك ومفضّلتك وإشعاراتك وتذاكر الدعم ورموز الجهاز وسجلات القسائم. وقد تُحفَظ سجلات الطلبات (بما فيها تفاصيل التوصيل) لأغراض المحاسبة وحل النزاعات، وقد تبقى تقييماتك دون اسمك. ويمكنك أيضاً طلب الاطلاع على بياناتك أو تصحيحها، ويمكنك إيقاف إذن الموقع والإشعارات من إعدادات جهازك في أي وقت.',
           'الدفع حالياً عند الاستلام، ولا نجمع بيانات البطاقات المصرفية.',
         ],
       },
