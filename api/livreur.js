@@ -15,8 +15,9 @@ import {
   daySeries,
   dayKey,
   rateLimit,
-  releaseCoupon,
 } from './_lib.js';
+import { ACTIVE_REQUIRED_MESSAGE, isActiveProfile, needsActiveAccount } from './_authz.js';
+import { completeDelivery, createOffer, createRestaurant, rejectSideEffects, saveImages, saveZones } from './_livreurOps.js';
 
 function validateRestaurant(b, creating) {
   const row = {
@@ -93,9 +94,9 @@ export default handle(async (req, res) => {
   const assertRestaurant = (id) => {
     if (!ids.includes(Number(id))) fail(403, 'You are not authorized to manage this restaurant');
   };
-  const requireActive = () => {
-    if (profile.status !== 'active') fail(403, 'Your Livreur account is awaiting admin approval');
-  };
+  // One rule for the whole endpoint (see _authz.js): reads are open to pending accounts,
+  // every mutation (restaurants, products, offers, orders, GPS, subscription) needs an active one.
+  if (needsActiveAccount(m) && !isActiveProfile(profile)) fail(403, ACTIVE_REQUIRED_MESSAGE);
   const safeIds = ids.length ? ids : [-1];
 
   if (r === 'overview') {
@@ -138,24 +139,18 @@ export default handle(async (req, res) => {
       return res.status(200).json(data);
     }
     if (m === 'POST') {
-      requireActive();
       const row = validateRestaurant(b, true);
       if (ids.length >= 10) fail(400, 'Maximum 10 restaurants per Livreur account');
-      const { data, error } = await supabase
-        .from('restaurants')
-        .insert({ ...row, owner_id: user.id, status: 'pending', active: true, sponsored: false, rating: 0, rating_count: 0 })
-        .select()
-        .single();
-      if (error) throw error;
-      await supabase.from('restaurant_permissions').insert({ restaurant_id: data.id, user_id: user.id, role: 'owner' });
-      await saveZones(data.id, b.zones);
+      const data = await createRestaurant(supabase, { row, ownerId: user.id, zones: b.zones });
       const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
       for (const a of admins || []) await notify(a.id, 'Restaurant awaiting authorization', `${data.name} was submitted by ${profile.full_name}`, '/admin/restaurants');
       return res.status(201).json(data);
     }
     if (m === 'PUT') {
       assertRestaurant(b.id);
-      const { data: current } = await supabase.from('restaurants').select('*').eq('id', b.id).single();
+      const { data: current, error: curErr } = await supabase.from('restaurants').select('*').eq('id', b.id).maybeSingle();
+      if (curErr) throw curErr;
+      if (!current) fail(404, 'Restaurant not found');
       let patch;
       if (b.toggle_active !== undefined) patch = { active: Boolean(b.toggle_active) };
       else {
@@ -164,7 +159,17 @@ export default handle(async (req, res) => {
       }
       const { data, error } = await supabase.from('restaurants').update(patch).eq('id', b.id).select().single();
       if (error) throw error;
-      if (b.zones) await saveZones(b.id, b.zones);
+      if (b.zones) {
+        try {
+          await saveZones(supabase, b.id, b.zones);
+        } catch (e) {
+          // zones failed: put the restaurant fields back so the record is not half-updated
+          const back = Object.fromEntries(Object.keys(patch).map((k) => [k, current[k]]));
+          const { error: re } = await supabase.from('restaurants').update(back).eq('id', b.id);
+          if (re) console.error('restaurant revert failed:', re);
+          throw e;
+        }
+      }
       return res.status(200).json(data);
     }
     if (m === 'DELETE') {
@@ -184,7 +189,6 @@ export default handle(async (req, res) => {
 
   if (r === 'products') {
     if (m === 'POST' || m === 'PUT') {
-      requireActive();
       const row = {
         restaurant_id: int(b.restaurant_id, { min: 1, name: 'restaurant' }),
         name: clean(b.name, 80),
@@ -200,7 +204,8 @@ export default handle(async (req, res) => {
         if (error) throw error;
         return res.status(201).json(data);
       }
-      const { data: cur } = await supabase.from('products').select('restaurant_id').eq('id', b.id).single();
+      const { data: cur } = await supabase.from('products').select('restaurant_id').eq('id', Number(b.id)).maybeSingle();
+      if (!cur) fail(404, 'Product not found');
       assertRestaurant(cur.restaurant_id);
       const { data, error } = await supabase.from('products').update(row).eq('id', b.id).select().single();
       if (error) throw error;
@@ -210,7 +215,8 @@ export default handle(async (req, res) => {
       const { data: cur } = await supabase.from('products').select('restaurant_id').eq('id', Number(req.query.id)).single();
       if (!cur) fail(404, 'Product not found');
       assertRestaurant(cur.restaurant_id);
-      await supabase.from('products').delete().eq('id', Number(req.query.id));
+      const { error } = await supabase.from('products').delete().eq('id', Number(req.query.id));
+      if (error) throw error;
       return res.status(200).json({ ok: true });
     }
   }
@@ -227,16 +233,12 @@ export default handle(async (req, res) => {
     }
     const settings = await getSettings();
     if (m === 'POST') {
-      requireActive();
       const row = validateOffer(b, settings);
       assertRestaurant(row.restaurant_id);
-      const { data, error } = await supabase
-        .from('offers')
-        .insert({ ...row, moderation: settings.auto_approve_offers ? 'approved' : 'pending', featured: false, views: 0, orders_count: 0 })
-        .select()
-        .single();
-      if (error) throw error;
-      await saveImages(data.id, b.images);
+      const data = await createOffer(supabase, {
+        row: { ...row, moderation: settings.auto_approve_offers ? 'approved' : 'pending', featured: false, views: 0, orders_count: 0 },
+        images: b.images,
+      });
       return res.status(201).json(data);
     }
     if (m === 'PUT') {
@@ -250,7 +252,6 @@ export default handle(async (req, res) => {
         if (b.stock !== undefined) patch.stock = int(b.stock, { min: 0, max: 100000, name: 'stock' });
         if (b.featured_request !== undefined) patch.featured_request = Boolean(b.featured_request);
       } else {
-        requireActive();
         patch = validateOffer({ ...cur, ...b }, settings);
         assertRestaurant(patch.restaurant_id);
         const sensitive = patch.title !== cur.title || patch.offer_price !== cur.offer_price || patch.image_url !== cur.image_url;
@@ -259,7 +260,16 @@ export default handle(async (req, res) => {
       }
       const { data, error } = await supabase.from('offers').update(patch).eq('id', cur.id).select().single();
       if (error) throw error;
-      if (Array.isArray(b.images)) await saveImages(cur.id, b.images);
+      if (Array.isArray(b.images)) {
+        try {
+          await saveImages(supabase, cur.id, b.images);
+        } catch (e) {
+          const back = Object.fromEntries(Object.keys(patch).map((k) => [k, cur[k]]));
+          const { error: re } = await supabase.from('offers').update(back).eq('id', cur.id);
+          if (re) console.error('offer revert failed:', re);
+          throw e;
+        }
+      }
       return res.status(200).json(data);
     }
     if (m === 'DELETE') {
@@ -285,10 +295,21 @@ export default handle(async (req, res) => {
       return res.status(200).json(data);
     }
     if (m === 'PUT') {
-      const { data: order } = await supabase.from('orders').select('*').eq('id', Number(b.id)).maybeSingle();
+      const { data: order, error: orderErr } = await supabase.from('orders').select('*').eq('id', Number(b.id)).maybeSingle();
+      if (orderErr) throw orderErr;
       if (!order) fail(404, 'Order not found');
       assertRestaurant(order.restaurant_id);
       const target = String(b.status);
+      // Retry of a delivery: the side effects are idempotent (commission is UNIQUE per order).
+      if (target === 'delivered' && order.status === 'delivered') {
+        try {
+          await completeDelivery(supabase, order);
+        } catch (e) {
+          console.error('delivery retry failed:', e);
+          fail(500, 'The delivery could not be recorded completely. Please try again.');
+        }
+        return res.status(200).json(order);
+      }
       const idx = FLOW.indexOf(order.status);
       const valid = (target === 'rejected' && order.status === 'pending') || (idx >= 0 && FLOW[idx + 1] === target);
       if (!valid) fail(400, `Cannot move order from ${order.status} to ${target}`);
@@ -300,32 +321,22 @@ export default handle(async (req, res) => {
       };
       if (target === 'rejected') patch.reject_reason = clean(b.reason, 200) || 'Unavailable';
       const { data, error } = await supabase.from('orders').update(patch).eq('id', order.id).eq('status', order.status).select().single();
-      if (error) fail(409, 'Order was updated by someone else. Refresh and try again.');
+      if (error || !data) fail(409, 'Order was updated by someone else. Refresh and try again.');
 
-      if (target === 'rejected') {
-        await releaseCoupon(order.id);
-        const { data: items } = await supabase.from('order_items').select('offer_id,quantity').eq('order_id', order.id);
-        for (const it of items || []) {
-          if (!it.offer_id) continue;
-          const { data: o } = await supabase.from('offers').select('stock').eq('id', it.offer_id).maybeSingle();
-          if (o) await supabase.from('offers').update({ stock: o.stock + it.quantity }).eq('id', it.offer_id);
-        }
-      }
-      if (target === 'delivered') {
-        await supabase.from('driver_locations').delete().eq('order_id', order.id);
-        await supabase.from('commissions').insert({
-          order_id: order.id,
-          livreur_id: order.livreur_id,
-          restaurant_id: order.restaurant_id,
-          amount: order.commission,
-          rate: order.commission_rate,
-          status: 'due',
-        });
-        const { data: items } = await supabase.from('order_items').select('offer_id,quantity').eq('order_id', order.id);
-        for (const it of items || []) {
-          if (!it.offer_id) continue;
-          const { data: o } = await supabase.from('offers').select('orders_count').eq('id', it.offer_id).maybeSingle();
-          if (o) await supabase.from('offers').update({ orders_count: (o.orders_count || 0) + it.quantity }).eq('id', it.offer_id);
+      if (target === 'rejected' || target === 'delivered') {
+        try {
+          if (target === 'rejected') await rejectSideEffects(supabase, order.id);
+          else await completeDelivery(supabase, data);
+        } catch (e) {
+          // A dependent step failed: put the order back so nothing is half-done, and tell the caller.
+          console.error(`order ${order.id} ${target} side effects failed:`, e);
+          const { error: re } = await supabase
+            .from('orders')
+            .update({ status: order.status, status_history: order.status_history || [], reject_reason: order.reject_reason ?? null, updated_at: order.updated_at })
+            .eq('id', order.id)
+            .eq('status', target);
+          if (re) console.error('order revert failed:', re);
+          fail(500, 'The order could not be updated completely and was left unchanged. Please try again.');
         }
       }
       const labels = {
@@ -454,7 +465,6 @@ export default handle(async (req, res) => {
       });
     }
     if (m === 'POST') {
-      requireActive();
       const { data: open } = await supabase.from('subscriptions').select('id').eq('user_id', user.id).in('status', ['pending', 'active']);
       if (open && open.length) fail(400, 'You already have a pending or active subscription');
       const settings = await getSettings();
@@ -470,23 +480,3 @@ export default handle(async (req, res) => {
 
   fail(400, 'Unknown resource');
 });
-
-async function saveZones(restaurantId, zones) {
-  if (!Array.isArray(zones)) return;
-  await supabase.from('delivery_zones').delete().eq('restaurant_id', restaurantId);
-  const rows = zones
-    .slice(0, 58)
-    .map((z) => ({ restaurant_id: restaurantId, wilaya_id: int(z.wilaya_id, { min: 1, max: 58, name: 'zone wilaya' }), extra_fee: int(z.extra_fee ?? 0, { min: 0, max: 5000, name: 'zone fee' }) }));
-  const unique = Object.values(Object.fromEntries(rows.map((r) => [r.wilaya_id, r])));
-  if (unique.length) await supabase.from('delivery_zones').insert(unique);
-}
-
-async function saveImages(offerId, images) {
-  if (!Array.isArray(images)) return;
-  await supabase.from('offer_images').delete().eq('offer_id', offerId);
-  const rows = images
-    .slice(0, 4)
-    .map((u, i) => ({ offer_id: offerId, url: clean(u, 500), sort: i }))
-    .filter((x) => x.url);
-  if (rows.length) await supabase.from('offer_images').insert(rows);
-}

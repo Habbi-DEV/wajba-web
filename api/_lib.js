@@ -126,7 +126,10 @@ async function sendPush(user_id, title, body, link) {
     });
     clearTimeout(timer);
     const json = await res.json().catch(() => null);
+    // Visible in the Vercel runtime logs so a device test can tell "Expo refused" from "nothing sent".
+    if (!res.ok) console.error('Expo push HTTP error:', res.status, JSON.stringify(json?.errors ?? json)?.slice(0, 300));
     const tickets = Array.isArray(json?.data) ? json.data : [];
+    for (const t of tickets) if (t?.status === 'error' && t?.details?.error !== 'DeviceNotRegistered') console.error('Expo push ticket error:', t.details?.error || t.message);
     const dead = tickets.map((t, i) => (t?.details?.error === 'DeviceNotRegistered' ? rows[i].token : null)).filter(Boolean);
     if (dead.length) await supabase.from('push_tokens').delete().in('token', dead);
   } catch {
